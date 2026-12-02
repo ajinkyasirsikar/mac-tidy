@@ -43,8 +43,9 @@ USING IT
 --------
 The home screen lists every tool. Click a row to open it.
 
-- Scan & Clean: developer files, old node_modules folders, old installers,
-  download caches, logs and app caches, with the lasting-space items first.
+- Scan & Clean: developer files, old node_modules folders (only in projects
+  with no changes in 90 days; moved to the Trash), old installers, download
+  caches, logs and app caches, with the lasting-space items first.
   Nothing is ticked. App caches are listed last on purpose: they rebuild within
   days and macOS clears them itself when space runs low, so clearing them only
   helps if you need room right now. Afterwards it lists apps using a lot of

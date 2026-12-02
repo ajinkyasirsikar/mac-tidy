@@ -68,15 +68,16 @@ Every tool follows the same steps:
 1. **Measure** each candidate (`size_<key>`). Items under 64 KB are shown greyed out as "Nothing to clean right now".
 2. **Show** a checklist. Nothing is ticked except an app chosen for uninstall and its exact-bundle-ID files.
 3. **Remove** only what was ticked:
-   - Anything you might want back goes through `to_trash`. It finds a free name in `~/.Trash` (`name`, `name (1)`, …), moves with `mv -n` so nothing is ever overwritten, and then checks that the source is really gone and the destination really exists.
-   - Rebuildable things (logs, caches, Xcode build products, old `node_modules`) are deleted directly.
+   - Anything you might want back (installers, large files, old `node_modules`, uninstalled apps) goes through `to_trash`. It finds a free name in `~/.Trash` (`name`, `name (1)`, …), moves with `mv -n` so nothing is ever overwritten, and then checks that the source is really gone and the destination really exists.
+   - Rebuildable things (logs, caches, Xcode build products) are deleted directly.
+   - An old `node_modules` is offered only if the project has a `package.json` and **no** file in the project (outside `node_modules` folders) changed in 90 days (`project_recent`). Checking only `package.json` and the folder's own date listed projects still in use.
 4. **Record** every path in this run's `~/Library/Logs/MacTidy/removed-<date>.txt` (via `record` / `record_stream`).
 5. **Report** the real space freed. `settle_free` waits for the free-space number to stop changing, because APFS updates it a few seconds late.
 
 ### Uninstall Apps
 - `is_protected_app` hides apps in `/System`, `com.apple.*` bundle IDs, apps marked `LSUIElement` or `LSBackgroundOnly` (menu bar and background apps), and the `PROTECTED_NAMES` list (sync, backup, window-manager, password and security apps).
 - `leftovers_for` looks for:
-  - **Exact bundle ID matches** in the usual Library folders: Application Support, Caches, Logs, Preferences, Containers, Group Containers, Application Scripts, Saved Application State, HTTPStorages, WebKit, Cookies and LaunchAgents in your Library, plus `/Library` Application Support, Caches, Logs, Preferences, LaunchAgents, LaunchDaemons and PrivilegedHelperTools. These are pre-ticked.
+  - **Bundle ID matches** in the usual Library folders: Application Support, Caches, Logs, Preferences, Containers, Group Containers, Application Scripts, Saved Application State, HTTPStorages, WebKit, Cookies and LaunchAgents in your Library, plus `/Library` Application Support, Caches, Logs, Preferences, LaunchAgents, LaunchDaemons and PrivilegedHelperTools. These are pre-ticked. Files named `<id>.something` (a helper, a sub-preference) count only if the ID has at least 3 parts and no other installed app owns that name (`prefix_ok`), so uninstalling `com.dev.app` never takes `com.dev.app.pro`'s files.
   - **App-name matches**, only in your own Application Support, Caches and Logs, and never for generic names like "Google", "Microsoft", "Helper" or "Update" (`GENERIC_NAMES`). These are never pre-ticked.
 - `find_orphans` ("possible leftovers from deleted apps") only looks in Caches, Preferences, Saved Application State, HTTPStorages and WebKit. It lists bundle IDs whose developer prefix (like `com.citrix`) no installed app shares. It is never pre-ticked.
 - Paths containing `|`, tabs or newlines are skipped (`safe_entry`), because `|` separates checklist fields.
@@ -122,8 +123,9 @@ An installed copy installs an update only if **all** of these hold:
 3. `openssl dgst -sha256 -verify update-pubkey.pem` accepts the signature on the zip.
 4. The zip's SHA-256 matches `latest.json`.
 5. The new app's `update-pubkey.pem` is byte-identical to the installed one, so a hijacked feed can't swap in a new key.
+6. The version in the new app's own `Info.plist` equals `latest.json`'s and is newer than the installed one. The signature covers the zip, not the version number, so without this an older signed release could be offered as new (a downgrade).
 
-The old copy is moved to the Trash (never deleted). The launch agents are reloaded so they point at the new code, and the new version opens.
+The old copy is moved to the Trash (never deleted). The launch agents are rewritten or reloaded so they point at the new code, and the new version opens. The status announcer's agent holds no version number: `announce-status.sh` reads it from the app's `Info.plist`, so the phone shows the right version after an update.
 
 `latest.json` is read with JXA's `JSON.parse`, because `plutil` can't read JSON. That bug once broke both the publish script and the status announcer.
 

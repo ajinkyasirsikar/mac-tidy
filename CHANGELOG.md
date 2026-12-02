@@ -1,5 +1,12 @@
 # What's new
 
+## 1.2 — 2 December 2026
+
+- **Old `node_modules` folders now go to the Trash** instead of being deleted, as the user guide always said. They're offered only if **no** file in the project changed in 90 days; before, only `package.json` and the folder's own date were checked, so a project still in use could be listed.
+- **Safer updates:** after unzipping, Mac Tidy checks that the app inside really is the version `latest.json` promised and is newer than yours. The signature covers the zip but not the version number, so an older signed release could otherwise have been passed off as new.
+- **Uninstall Apps no longer catches a sibling app's files.** Files named `<app ID>.something` count as leftovers only if the ID has 3+ parts and no other installed app owns that name (uninstalling `com.dev.app` no longer lists `com.dev.app.pro`'s settings).
+- **Fixed:** after an automatic update, Phone Tidy kept showing the old Mac Tidy version. The status launch agent no longer stores a version number; it's rewritten on update, and on first launch for anyone who already had the switch on.
+
 ## 1.1 — 1 December 2026
 
 - **Show Status on iPhone** (off by default). The Phone Tidy iPhone app's "Your Mac" card can now show this Mac's free space, CPU, memory, and the last clean over your Wi-Fi. It's read-only: only numbers and the Mac's name are announced, and nothing can be changed from the phone. Format: [docs/phone-tidy-status.md](docs/phone-tidy-status.md).

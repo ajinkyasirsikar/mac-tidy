@@ -340,7 +340,8 @@ clean_pkg(){
 }
 
 # 6b. Old project dependencies: node_modules in projects untouched for NODE_DAYS+ days.
-# Judged by the project's package.json and the folder itself; rebuilt with "npm install".
+# A project counts as untouched only if NONE of its own files (outside node_modules) changed
+# in NODE_DAYS days, not just package.json. Folders go to the Trash; "npm install" rebuilds them.
 NODE_DAYS=90
 find_node(){
   find "$HOME" -maxdepth 7 \( -path "$HOME/Library" -o -path "$HOME/.Trash" -o -name '*.photoslibrary' \
@@ -350,11 +351,16 @@ find_node(){
     [ -f "${d%/node_modules}/package.json" ] || continue
     [ -n "$(find "$d" -maxdepth 0 -mtime +$NODE_DAYS 2>/dev/null)" ] || continue
     [ -n "$(find "${d%/node_modules}/package.json" -mtime +$NODE_DAYS 2>/dev/null)" ] || continue
+    project_recent "${d%/node_modules}" && continue
     printf '%s\n' "$d"
   done
 }
+# True if any file in the project (skipping node_modules folders) changed in the last NODE_DAYS days.
+project_recent(){
+  [ -n "$(find "$1" -maxdepth 8 -name node_modules -prune -o -type f -mtime -$NODE_DAYS -print 2>/dev/null | head -1)" ]
+}
 size_node(){ local t=0 d; while IFS= read -r d; do [ -n "$d" ] && t=$((t+$(dir_kb "$d"))); done < <(find_node); echo $t; }
-clean_node(){ local d; while IFS= read -r d; do [ -n "$d" ] && rm -rf -- "$d" && record deleted "$d"; done < <(find_node); }
+clean_node(){ local d; NODE_TRASHED=0; while IFS= read -r d; do [ -n "$d" ] && to_trash "$d" && NODE_TRASHED=$((NODE_TRASHED+1)); done < <(find_node); }
 
 # 7. Mail's temporary copies of opened attachments
 MAILDL="$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads"
@@ -584,6 +590,20 @@ app_last(){
 valid_bid(){ printf '%s' "$1" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'; }
 GENERIC_NAMES='Google|Microsoft|Adobe|Apple|Mozilla|JetBrains|Python|Java|Oracle|Electron|Steam|Unity|Logs|Caches|Data|Cache|Helper|Updater|Update|App|Application|Support'
 safe_entry(){ case "$1" in *'|'*|*$'\n'*|*$'\t'*) return 1 ;; esac; return 0; }
+# "com.dev.app.something" counts as com.dev.app's file only if the ID has 3+ parts and
+# no OTHER installed app owns that name (e.g. com.dev.app.pro is a different app).
+# OTHER_BIDS is the list of installed bundle IDs, filled once per uninstall.
+prefix_ok(){   # $1 = bid being removed, $2 = entry name starting with "$1."
+  local bid="$1" n="$2" ob parts
+  parts=$(printf '%s' "$bid" | awk -F. '{print NF}')
+  [ "$parts" -ge 3 ] || return 1
+  n="${n%.plist}"; n="${n%.savedState}"; n="${n%.binarycookies}"
+  while IFS= read -r ob; do
+    [ -n "$ob" ] && [ "$ob" != "$bid" ] || continue
+    case "$n" in "$ob"|"$ob".*) return 1 ;; esac
+  done <<< "$OTHER_BIDS"
+  return 0
+}
 leftovers_for(){
   local bid="$1" name="$2" d e b
   valid_bid "$bid" || { log "Skipped leftover search: unusual app ID '$bid'"; return 0; }
@@ -597,13 +617,19 @@ leftovers_for(){
     for e in "$d"/* "$d"/.[!.]*; do
       [ -e "$e" ] || [ -L "$e" ] || continue
       b="${e##*/}"
-      case "$b" in "$bid"|"$bid".*) safe_entry "$e" && printf 'id\t%s\n' "$e" ;; esac
+      case "$b" in
+        "$bid"|"$bid".plist|"$bid".savedState|"$bid".binarycookies) safe_entry "$e" && printf 'id\t%s\n' "$e" ;;
+        "$bid".*) prefix_ok "$bid" "$b" && safe_entry "$e" && printf 'id\t%s\n' "$e" ;;
+      esac
     done
   done
   if [ -d "$USER_LIB/Group Containers" ]; then
     for e in "$USER_LIB/Group Containers"/*; do
       b="${e##*/}"
-      case "$b" in *."$bid"|"group.$bid"|"group.$bid".*) safe_entry "$e" && printf 'id\t%s\n' "$e" ;; esac
+      case "$b" in
+        *."$bid"|"group.$bid") safe_entry "$e" && printf 'id\t%s\n' "$e" ;;
+        "group.$bid".*) prefix_ok "$bid" "${b#group.}" && safe_entry "$e" && printf 'id\t%s\n' "$e" ;;
+      esac
     done
   fi
   # Exact-name folders: only in your own Library, only for distinctive names
@@ -661,6 +687,7 @@ uninstall_flow(){
   progress_start "Looking at your apps…" "Measuring each app and checking when you last opened it."
   local apps lines="" a bid name kb orph="" orphn=0 orphkb=0
   apps=$(list_apps)
+  OTHER_BIDS=$( { installed_bids; printf '%s\n' "$apps" | cut -f2; } | grep -v '^$' | sort -u )
   while IFS=$'\t' read -r a bid name; do
     [ -n "$a" ] || continue
     case "$a" in *'|'*) continue ;; esac
@@ -880,7 +907,9 @@ write_last_run_json(){   # $1 = KB freed; read by announce-status.sh
   printf '{"date":"%s","freed_kb":%d}\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(( ${1:-0} + 0 ))" > "$SUPPORT/last_run.json"
 }
 announce_running(){ pgrep -f "Resources/announce-status.sh" >/dev/null 2>&1; }
-announce_on(){
+# The announcer reads the version from the app's own Info.plist, so nothing version-specific
+# goes in the launch agent (an old MACTIDY_VERSION here kept showing the old version after updates).
+write_announce_plist(){   # $1 = path of announce-status.sh to run
   mkdir -p "$(dirname "$AN_PLIST")"
   cat > "$AN_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -888,15 +917,16 @@ announce_on(){
 <plist version="1.0"><dict>
   <key>Label</key><string>$AN_LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/bash</string><string>$SELF_DIR/announce-status.sh</string></array>
-  <key>EnvironmentVariables</key>
-  <dict><key>MACTIDY_VERSION</key><string>$CUR_VERSION</string></dict>
+  <array><string>/bin/bash</string><string>$1</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Background</string>
   <key>LowPriorityIO</key><true/>
 </dict></plist>
 EOF
+}
+announce_on(){
+  write_announce_plist "$SELF_DIR/announce-status.sh"
   launchctl bootout "gui/$(id -u)/$AN_LABEL" >/dev/null 2>&1
   launchctl bootstrap "gui/$(id -u)" "$AN_PLIST" >/dev/null 2>&1
 }
@@ -978,6 +1008,13 @@ install_update(){
   if [ -z "$new" ] || [ ! -x "$new/Contents/MacOS/MacTidy" ]; then
     progress_stop; msg "Update failed" "" "The download didn't contain Mac Tidy." "OK" >/dev/null; rm -rf "$work"; return 1
   fi
+  # The signature covers the zip, not latest.json's version number, so an older signed release
+  # could be offered as "new". Check the version inside the app itself.
+  local real; real=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$new/Contents/Info.plist" 2>/dev/null)
+  if [ "$real" != "$NEW_VERSION" ] || ! version_gt "$real" "${CUR_VERSION:-0}"; then
+    progress_stop; log "Update REFUSED: offered $NEW_VERSION, download is ${real:-unknown}, installed $CUR_VERSION"
+    msg "Update stopped" "" "The download isn't the newer version it claimed to be, so it wasn't installed. Nothing was changed." "OK" >/dev/null; rm -rf "$work"; return 1
+  fi
   # Swap the app in place (old copy goes to the Trash), keeping schedules pointed at the same path
   local parent old; parent="$(dirname "$APP_BUNDLE")"
   old="$HOME/.Trash/Mac Tidy $CUR_VERSION $(date +%s).app"
@@ -987,6 +1024,7 @@ install_update(){
   if [ -x "$parent/Mac Tidy.app/Contents/MacOS/MacTidy" ] && [ -e "$old" ]; then
     log "Updated $CUR_VERSION -> $NEW_VERSION"
     [ -f "$MB_PLIST" ] && { launchctl bootout "gui/$(id -u)/$MB_LABEL" >/dev/null 2>&1; launchctl bootstrap "gui/$(id -u)" "$MB_PLIST" >/dev/null 2>&1; }
+    [ -f "$AN_PLIST" ] && write_announce_plist "$parent/Mac Tidy.app/Contents/Resources/announce-status.sh"
     [ -f "$AN_PLIST" ] && { launchctl bootout "gui/$(id -u)/$AN_LABEL" >/dev/null 2>&1; launchctl bootstrap "gui/$(id -u)" "$AN_PLIST" >/dev/null 2>&1; }
     progress_stop; rm -rf "$work"
     open -n "$parent/Mac Tidy.app"; exit 0
@@ -1057,6 +1095,7 @@ run_auto(){
   if ! take_lock; then log "Weekly run skipped: Mac Tidy is already running"; return 0; fi
   start_manifest
   log "Weekly run started"
+  if [ -f "$AN_PLIST" ] && grep -q MACTIDY_VERSION "$AN_PLIST" 2>/dev/null; then announce_on; log "Status for iPhone: launch agent no longer pins the version"; fi
   local before after freed trashed apps msg
   before=$(free_kb)
   clean_logs; clean_dev; clean_pkg   # no app caches: they rebuild within days, so clearing them weekly only slows apps down
@@ -1085,7 +1124,7 @@ clean_flow(){
   if [ "$DEMO" = 1 ]; then
     sleep 2
     item dev    "Developer files" "Xcode build products and caches. Simulators and their data are never touched." 2569011 false
-    item node   "Old node_modules folders" "3 projects untouched for $NODE_DAYS+ days. Rebuild any time with npm install." 1468006 false
+    item node   "Old node_modules folders" "3 projects with no changes in $NODE_DAYS+ days. Moved to the Trash; npm install rebuilds them." 1468006 false
     item inst   "Old installers in Downloads" ".dmg and .pkg files older than $INSTALLER_DAYS days. Moved to the Trash. macOS may ask for Downloads access." 1782579 false
     item pkg    "Homebrew & npm download caches" "Download caches only. Installed packages are never touched." 901775 false
     item logs   "Logs & crash reports" "Older than $LOG_DAYS days." 318767 false
@@ -1094,7 +1133,7 @@ clean_flow(){
   else
     item dev    "Developer files" "Xcode build products and caches. Simulators and their data are never touched." "$(size_dev)" false
     local nn; nn=$(find_node | grep -c .)
-    item node   "Old node_modules folders" "$nn project(s) untouched for $NODE_DAYS+ days. Rebuild any time with npm install." "$(size_node)" false
+    item node   "Old node_modules folders" "$nn project(s) with no changes in $NODE_DAYS+ days. Moved to the Trash; npm install rebuilds them." "$(size_node)" false
     item inst   "Old installers in Downloads" ".dmg and .pkg files older than $INSTALLER_DAYS days. Moved to the Trash. macOS may ask for Downloads access." "$(size_inst)" false
     item pkg    "Homebrew & npm download caches" "Download caches only. Installed packages are never touched." "$(size_pkg)" false
     item logs   "Logs & crash reports" "Older than $LOG_DAYS days." "$(size_logs)" false
@@ -1114,13 +1153,13 @@ clean_flow(){
   [ "$sel" = "CANCEL" ] && return 0
   has(){ printf '%s\n' "$sel" | grep -Fxq -- "$1"; }
 
-  local before after freed trashed=0 k
+  local before after freed trashed=0 k; NODE_TRASHED=0
   if [ "$DEMO" = 1 ]; then
     progress_start "Cleaning…" "Preview: this is where Mac Tidy would remove the items you ticked."
     sleep 3
     local apps; apps=$(printf 'Google Chrome\t76\tOpen 3d 4h  ·  4.1 GB memory  ·  12%% CPU\nFigma\t3\tOpen 3h  ·  1.6 GB memory  ·  45%% CPU\n')
     freed=$(printf '%s\n' "$sel" | L="$lines" awk 'BEGIN{n=split(ENVIRON["L"],r,"\n"); for(i=1;i<=n;i++){split(r[i],f,"|"); kb[f[1]]=f[5]}} {s+=kb[$1]} END{print s+0}')
-    has inst && trashed=4
+    has inst && trashed=4; has node && NODE_TRASHED=3
     progress_stop
   else
   before=$(free_kb)
@@ -1150,6 +1189,7 @@ clean_flow(){
 
   local body="" extra
   [ "$trashed" -gt 0 ] && body="${body}Moved $trashed old installer(s) to the Trash. Empty the Trash to free that space too."$'\n'
+  [ "${NODE_TRASHED:-0}" -gt 0 ] && body="${body}Moved $NODE_TRASHED old node_modules folder(s) to the Trash. Empty the Trash to free that space too."$'\n'
   [ -n "$quitlist" ] && body="${body}Quit: ${quitlist%, }."$'\n'
   extra=$(report_only)
   [ -n "$extra" ] && body="${body}"$'\n'"Worth a look (not touched):"$'\n'"$extra"
@@ -1198,6 +1238,7 @@ run_interactive(){
   START_FREE=$(free_kb)
   start_manifest
   if [ -f "$MB_PLIST" ] && ! grep -q SuccessfulExit "$MB_PLIST" 2>/dev/null; then monitor_on; log "Menu bar monitor refreshed to the lighter version"; fi
+  if [ -f "$AN_PLIST" ] && grep -q MACTIDY_VERSION "$AN_PLIST" 2>/dev/null; then announce_on; log "Status for iPhone: launch agent no longer pins the version"; fi
   maybe_update
   if [ "$DEMO" = 1 ]; then clean_flow; DEMO=0; BADGE=""; fi
   if [ "$START_TOOL" = "clean" ]; then mark_access; clean_flow; fi

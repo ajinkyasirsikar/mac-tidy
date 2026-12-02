@@ -25,12 +25,12 @@ Everything runs on your Mac. There are no accounts, no servers, no analytics, an
 |---|---|
 | Show everything, with sizes | Every list shows each item's size and where it lives. Nothing is lumped into a vague "junk" number. |
 | Nothing pre-ticked | Every list starts with nothing ticked. The one exception is an app you chose to uninstall, plus files carrying that app's exact bundle ID. Name-only matches and guesses are always unticked and labelled. |
-| Your files go to the Trash | Anything you might want back (installers, large files, uninstalled apps) is moved to the Trash with Finder-style names like `file (2).dmg`. Nothing is overwritten. |
+| Your files go to the Trash | Anything you might want back (installers, large files, old `node_modules`, uninstalled apps) is moved to the Trash with Finder-style names like `file (2).dmg`. Nothing is overwritten. |
 | A record of everything removed | Every run writes a full list to `~/Library/Logs/MacTidy/removed-*.txt` (the last 20 are kept). |
 | No fake "junk" or "memory boost" features | No system-cache cleaning, no `purge`, no "free RAM" button. Those are risky or make a Mac slower. Heavy apps are only listed, never quit for you. |
 | Access only while you're using it | No Full Disk Access. macOS asks before Mac Tidy looks in Downloads, Desktop or Documents. When you quit, Mac Tidy resets that access ([privacy mode](#privacy-mode)). |
 | Admin password only when unavoidable | Asked for only when an uninstalled app left files in system folders, and then only to move those to the Trash. There is no permanent-delete fallback. |
-| Signed updates only | An update installs only if it is signed with the publisher's key. Unsigned, tampered or re-keyed updates are refused. |
+| Signed updates only | An update installs only if it is signed with the publisher's key and the app inside really is the newer version it claims to be. Unsigned, tampered, re-keyed or replayed older releases are refused. |
 
 ---
 
@@ -57,7 +57,7 @@ Lasting-space items come first, and nothing is ticked:
 | Item | What's removed |
 |---|---|
 | Developer files | Xcode DerivedData, simulator caches, and iPhone debug symbols (iOS DeviceSupport) older than 90 days. Simulator devices and their data are never touched. |
-| Old `node_modules` folders | Only inside projects with a `package.json` that haven't been touched in 90 days. Rebuild any time with `npm install`. |
+| Old `node_modules` folders | Only in projects with a `package.json` where **none** of the project's own files changed in 90 days. Moved to the Trash; `npm install` rebuilds them. |
 | Old installers in Downloads | `.dmg` and `.pkg` files older than 14 days, moved to the Trash. |
 | Homebrew & npm download caches | Download caches only. Installed packages are never touched. |
 | Logs & crash reports | Older than 7 days. |
@@ -139,9 +139,9 @@ Logs: `~/Library/Logs/MacTidy.log` (activity and errors, rotated at 1 MB) and `~
 | Installs and runs on a MacBook Air (M1) on macOS 27.2 | ✅ Used by the owner |
 | Uninstall Apps (including leftovers and admin-folder items) | ✅ Owner-tested after the "Next did nothing" fix in the 2.x betas |
 | Every flow end to end (scan, clean, uninstall, large files, cancel paths) | ✅ Dry-run harness with stubbed macOS tools. It caught a crash on an empty free-space reading, pre-ticked guesses, stale previews and unlabelled controls; all fixed. |
-| Signed updates | ✅ The 1.1 release verifies against the 1.0 key, and the files on GitHub match the signed ones byte for byte. |
+| Signed updates | ✅ The 1.1 release verifies against the 1.0 key, and the files on GitHub match the signed ones byte for byte. 1.2 also refuses a download whose real version doesn't match. |
 | Light and dark appearance; windows not floating above other apps | ✅ Owner-checked |
-| Show Status on iPhone | ⚠️ The announcer script is checked against Phone Tidy's format, and Phone Tidy's side works against it. Not yet tried end to end from inside Mac Tidy 1.1. |
+| Show Status on iPhone | ⚠️ The announcer script is checked against Phone Tidy's format, and Phone Tidy's side works against it. Not yet tried end to end from inside Mac Tidy. Since 1.2 the version shown on the phone follows updates. |
 | Intel Macs, macOS 12–14 | ⚠️ Expected to work (shell + JavaScript for Automation, no compiled code), but not tried yet. |
 | Notarization | ❌ Not yet. It needs a paid Apple Developer account; `scripts/make-shareable.sh` is ready for when there is one. |
 
@@ -189,7 +189,7 @@ CHANGELOG.md                 what changed in each version
 
 ## Releasing an update (signed)
 
-Installed copies read `releases/latest/download/latest.json` once a day. They install an update only if it is newer, its SHA-256 matches, and its signature verifies against the public key inside the copy already installed.
+Installed copies read `releases/latest/download/latest.json` once a day. They install an update only if its signature verifies against the public key inside the copy already installed, its SHA-256 matches, it carries the same key, and the version inside the downloaded app matches `latest.json` and is newer than the installed one.
 
 1. Raise `CFBundleShortVersionString` (and `CFBundleVersion`) in `Mac Tidy.app/Contents/Info.plist`, and add an entry to `CHANGELOG.md`.
 2. Copy the app to /Applications, then run:
@@ -233,7 +233,7 @@ Installed copies read `releases/latest/download/latest.json` once a day. They in
 
 **House rules:**
 - Nothing is ever pre-ticked except an app the user chose to uninstall and its exact-bundle-ID files.
-- User files go through `to_trash`. Permanent deletes are only for logs, caches and build products, and are always recorded.
+- User files (including `node_modules`) go through `to_trash`. Permanent deletes are only for logs, caches and build products, and are always recorded.
 - Admin commands go through `admin_run`, and only to move things to the Trash.
 - No new network code beyond the update check and the opt-in Bonjour status.
 - Never commit `~/.mactidy-signing` or any `private.pem`.
