@@ -1,0 +1,6 @@
+# Build outputs and anything private
+release-*/
+*.zip
+.mactidy-signing/
+private.pem
+.DS_Store

@@ -1,0 +1,106 @@
+MAC TIDY — a safe, free Mac cleanup app
+=======================================
+
+Mac Tidy frees lasting disk space: big and old files, apps you no longer use
+(with their leftovers), Xcode build files, old node_modules folders and old
+installers. It shows you exactly what it found with sizes, nothing is ticked
+until you choose, and your own files go to the Trash, never straight to
+deletion.
+
+Works on Apple silicon and Intel Macs, macOS 12 Monterey or later.
+
+
+INSTALL (2 minutes, one time)
+-----------------------------
+1. Drag "Mac Tidy" into your Applications folder.
+
+2. Open it. Because it isn't from the App Store, macOS will block it the
+   first time with a message like "Mac Tidy Not Opened". Click Done.
+
+3. Open System Settings > Privacy & Security, scroll down, and next to
+   "Mac Tidy was blocked" click Open Anyway. Enter your password if asked.
+   (On older macOS you can instead right-click Mac Tidy > Open > Open.)
+
+4. That's it. Mac Tidy does NOT need Full Disk Access.
+
+
+PRIVACY MODE
+------------
+Mac Tidy only gets access while you're using it:
+- macOS asks before Mac Tidy can even look in your Downloads, Desktop or
+  Documents, or quit other apps. You approve each one when it's needed. Looking
+  is not removing: nothing in those folders is touched unless you tick it.
+- Your Mac password is only asked when an app you uninstall left files in
+  system folders (they're moved to the Trash). There is no "free memory" or
+  system-cache cleaning: those are risky or make a Mac slower. The password is
+  never stored; macOS forgets it right after that step.
+- When you click Quit, Mac Tidy removes the folder and app-control access it
+  was given and shows you a checklist. Next time, macOS asks again.
+- The weekly auto-clean and the menu bar monitor need no special access.
+
+
+USING IT
+--------
+The home screen lists every tool. Click a row to open it.
+
+- Scan & Clean: developer files, old node_modules folders, old installers,
+  download caches, logs and app caches, with the lasting-space items first.
+  Nothing is ticked. App caches are listed last on purpose: they rebuild within
+  days and macOS clears them itself when space runs low, so clearing them only
+  helps if you need room right now. Afterwards it lists apps using a lot of
+  memory or CPU (none ticked); quitting only helps if one is misbehaving.
+- Uninstall Apps: tick apps to remove. Apple's apps and menu bar, background
+  and sync apps (Magnet, Dropbox, etc.) are never listed. You see every item
+  before anything moves, and everything goes to the Trash (never deleted
+  outright). Ticked for you: the app and files named with the app's exact ID.
+  NOT ticked: folders that only match the app's name, and "possible leftovers
+  from deleted apps", which is a best guess limited to caches and settings.
+- Large & Old Files: lists files over 500 MB, and files over 100 MB you
+  haven't opened in a year. Nothing is ticked until you choose.
+- Menu Bar Monitor: CPU and memory in your menu bar, with disk space, the
+  busiest apps and a shortcut to Scan & Clean. Starts when you log in.
+- Weekly Auto-Clean: every Sunday at 10 AM it removes logs older than a week,
+  Xcode build products and Homebrew/npm download caches. It does not clear app
+  caches (doing that weekly only makes apps slower until they rebuild). No list is shown for
+  this one (that's the point of a schedule), but every file is recorded.
+  Never asks for a password, never quits apps, never touches your documents.
+- Show Status on iPhone (off by default): lets the Phone Tidy iPhone app show
+  this Mac's free space, CPU, memory and last clean-up over your Wi-Fi.
+  Read-only: nothing can be changed from the phone, and only numbers and the
+  Mac's name are shared. Anyone on the same Wi-Fi could see them, so turn it
+  off on public networks.
+- Preview a Clean: walks through every screen with sample numbers. Nothing is
+  deleted.
+
+Updates: Mac Tidy checks for a new version once a day when you open it and
+asks before installing. Each update must be signed by Mac Tidy's developer;
+anything unsigned, tampered with or signed by a different key is refused.
+
+Press Command-Q at any time to quit Mac Tidy straight away. It still removes
+the access it was given before closing.
+
+The first time you open it, Mac Tidy builds its window app on your Mac (a few
+seconds). That's what shows "Mac Tidy" in the menu bar and the Dock.
+
+Every run writes a complete list of what it removed or moved to the Trash to
+~/Library/Logs/MacTidy (the last 20 runs are kept). Activity and errors are in
+~/Library/Logs/MacTidy.log.
+
+
+WHAT IT NEVER TOUCHES
+---------------------
+Keychains, Messages, iPhone backups, Photos and Music libraries, iCloud Drive,
+installed Homebrew packages, simulators, or anything inside /System.
+Documents, Desktop and Downloads: nothing there is removed unless you tick it
+yourself (Large & Old Files, old installers, node_modules folders), and those
+go to the Trash. Big items like Messages attachments and iPhone backups are
+only reported, with where to remove them.
+
+
+UNINSTALL
+---------
+1. In Mac Tidy, turn off Weekly Auto-Clean, Menu Bar Monitor and Show Status
+   on iPhone (if on).
+2. Drag Mac Tidy from Applications to the Trash.
+3. Optional: delete ~/Library/Application Support/MacTidy,
+   ~/Library/Logs/MacTidy and ~/Library/Logs/MacTidy.log.
